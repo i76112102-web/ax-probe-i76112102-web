@@ -49,6 +49,7 @@ jobs:
           mkdir -p "$APP"
           clang -target arm64-apple-ios15.0 \
             -isysroot "$SDK" \
+            -I"$ROOT/reimpl/exploit/dstest/include" \
             -fuse-ld=lld \
             -fobjc-arc -O1 -Wall \
             -framework UIKit -framework Foundation \
