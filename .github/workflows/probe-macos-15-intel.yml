@@ -1,0 +1,9 @@
+name: probe-macos-15-intel
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: macos-15-intel
+    steps:
+      - name: hello
+        run: echo hi
