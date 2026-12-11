@@ -43,7 +43,7 @@ const char *ax_kernel_last_error(void)
     return xpf_get_error();
 }
 
-int ax_kernel_start(const char *kernelcachePath)
+int ax_kernel_start_ex(const char *kernelcachePath, const char *sptmPath, const char *txmPath)
 {
     if (!kernelcachePath) {
         ax_set_error("kernelcache path is NULL");
@@ -51,7 +51,7 @@ int ax_kernel_start(const char *kernelcachePath)
     }
     gAXError[0] = '\0';
 
-    int r = xpf_start_with_kernel_path(kernelcachePath, NULL, NULL);
+    int r = xpf_start_with_kernel_path(kernelcachePath, sptmPath, txmPath);
     if (r != 0) {
         ax_set_error("xpf_start_with_kernel_path failed: %s",
                      xpf_get_error() ? xpf_get_error() : "unknown");
@@ -62,6 +62,11 @@ int ax_kernel_start(const char *kernelcachePath)
     /* AX-only items: upstream XPF does not ship kernproc / pe_state. */
     ax_xpf_ext_register();
     return AX_KERNEL_OK;
+}
+
+int ax_kernel_start(const char *kernelcachePath)
+{
+    return ax_kernel_start_ex(kernelcachePath, NULL, NULL);
 }
 
 int ax_kernel_assemble(void)

@@ -60,7 +60,7 @@ jobs:
           set -euxo pipefail
           python3 -m pip install --quiet lzfse || true
           python3 reimpl/kernel/tools/kc_fetch.py \
-            --model iPhone16,1 --build 22B83 --out build/kc | tee build/kc_fetch.log
+            --model iPhone16,1 --build 22B83 --out build/kc --with-sptm-txm | tee build/kc_fetch.log
           ls -l build/kc
 
       - name: Build ax_kernel_dump
@@ -88,8 +88,11 @@ jobs:
           # handles that container itself (compression_decode_buffer), which is
           # exactly what the original does at 0x100b06e7c.
           KC="$(ls build/kc/*kernelcache.release* | grep -v '\.dec$' | head -1)"
+          SPTM="$(ls build/kc/sptm.im4p 2>/dev/null | head -1 || true)"
+          TXM="$(ls build/kc/txm.im4p 2>/dev/null | head -1 || true)"
           echo "kernelcache: $KC ($(stat -f%z "$KC") bytes)"
-          ./build/ax_kernel_dump "$KC" | tee build/xpf_out.txt
+          echo "sptm: ${SPTM:-<none>}  txm: ${TXM:-<none>}"
+          ./build/ax_kernel_dump "$KC" $SPTM $TXM | tee build/xpf_out.txt
           RESOLVED="$(grep -c '^OK' build/xpf_out.txt || true)"
           echo "resolved: $RESOLVED"
           tail -20 build/xpf_out.txt || true

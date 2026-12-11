@@ -40,7 +40,13 @@ int main(int argc, char **argv)
     }
 
     phase("start %s", argv[1]);
-    int r = ax_kernel_start(argv[1]);
+    if (argc >= 3) {
+        phase("sptm %s", argv[2]);
+    }
+    if (argc >= 4) {
+        phase("txm %s", argv[3]);
+    }
+    int r = ax_kernel_start_ex(argv[1], argc >= 3 ? argv[2] : NULL, argc >= 4 ? argv[3] : NULL);
     if (r != 0) {
         printf("ax_kernel_start failed (%d): %s\n", r, ax_kernel_last_error());
         return 1;

@@ -56,6 +56,12 @@ enum {
 /* Start XPF on a kernelcache file (raw or IM4P/LZSS; XPF decompresses itself). */
 int ax_kernel_start(const char *kernelcachePath);
 
+/* Same, but with the SPTM / TXM images the original also pulls out of the IPSW
+ * (libgrabkernel2 BuildIdentities: Ap,SecurePageTableMonitor -> sptm.im4p and
+ * Ap,TrustedExecutionMonitor -> txm.im4p). Without sptm, XPF takes the legacy
+ * PPL path, which needs a __PPLTEXT segment that SPTM kernels do not have. */
+int ax_kernel_start_ex(const char *kernelcachePath, const char *sptmPath, const char *txmPath);
+
 /* Register the two AX-only items and verify the base set resolved. */
 int ax_kernel_assemble(void);
 
