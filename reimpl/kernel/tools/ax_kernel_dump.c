@@ -15,21 +15,37 @@
 //
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "ax_kernel.h"
 
+/* stderr progress exists so a crash still tells us which symbol killed the
+ * process: stdout is a pipe in CI and therefore fully buffered, so anything
+ * printed before a segfault would be lost. */
+static void phase(const char *fmt, const char *arg)
+{
+    fprintf(stderr, "[ax] ");
+    fprintf(stderr, fmt, arg ? arg : "");
+    fprintf(stderr, "\n");
+    fflush(stderr);
+}
+
 int main(int argc, char **argv)
 {
+    setvbuf(stdout, NULL, _IONBF, 0);
+
     if (argc < 2) {
         fprintf(stderr, "usage: %s <kernelcache> [sptm] [txm]\n", argv[0]);
         return 2;
     }
 
+    phase("start %s", argv[1]);
     int r = ax_kernel_start(argv[1]);
     if (r != 0) {
         printf("ax_kernel_start failed (%d): %s\n", r, ax_kernel_last_error());
         return 1;
     }
+    phase("started, base=%s", "ok");
 
     uint32_t n = ax_kernel_symbol_count();
     ax_symbol_value_t *vals = calloc(n, sizeof(*vals));
@@ -37,7 +53,19 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    uint32_t got = ax_kernel_resolve_all(vals, n);
+    phase("resolving all symbols", NULL);
+    uint32_t got = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        const char *name = ax_kernel_symbol_names()[i];
+        fprintf(stderr, "[ax] -> %s\n", name);
+        fflush(stderr);
+        uint64_t v = ax_kernel_resolve(name);
+        vals[i].name = name;
+        vals[i].value = v;
+        vals[i].resolved = v != 0;
+        got = i + 1;
+    }
+
     int ok = 0;
     for (uint32_t i = 0; i < got; i++) {
         printf("%s 0x%016llx %s\n",
@@ -49,6 +77,7 @@ int main(int argc, char **argv)
         }
     }
 
+    phase("sets", NULL);
     ax_set_status_t sets[32];
     uint32_t setCount = ax_kernel_set_status(sets, 32);
     for (uint32_t i = 0; i < setCount; i++) {
@@ -60,6 +89,7 @@ int main(int argc, char **argv)
     }
 
     printf("SUMMARY %d/%u resolved\n", ok, got);
+    phase("done", NULL);
     free(vals);
     ax_kernel_stop();
     return ok >= 70 ? 0 : 1;
