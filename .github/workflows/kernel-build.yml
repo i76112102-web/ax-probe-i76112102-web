@@ -59,7 +59,18 @@ jobs:
             -I "$XPF_DIR/src" \
             -I reimpl/kernel/include \
             reimpl/kernel/src/ax_kernel.c \
-            reimpl/kernel/src/ax_xpf_ext.c
+            reimpl/kernel/src/ax_xpf_ext.c \
+            reimpl/kernel/src/ax_physrw.c
+
+      - name: Build and run physrw host test
+        run: |
+          set -euxo pipefail
+          clang -O1 -Wall -Wextra -Werror \
+            -I reimpl/kernel/include \
+            -o build/test_physrw \
+            reimpl/kernel/src/ax_physrw.c \
+            reimpl/kernel/tests/test_physrw.c
+          ./build/test_physrw
 
       - name: Symbol registry consistency
         run: |
