@@ -1,0 +1,81 @@
+name: build-ipa-macos15
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Fetch source
+        run: |
+          set -euo pipefail
+          curl -sSL -o src.tgz https://codeload.github.com/3452389965/ax-pro-max-reimpl/tar.gz/refs/heads/main
+          mkdir -p src
+          tar -xzf src.tgz -C src --strip-components=1
+          ls src
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: src/reimpl/app
+        run: xcodegen generate
+
+      - name: Archive unsigned app
+        working-directory: src/reimpl/app
+        run: |
+          set -euo pipefail
+          xcodebuild archive \
+            -project AXProMaxApp.xcodeproj \
+            -scheme AXProMaxApp \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/AXProMax.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package unsigned IPA
+        working-directory: src/reimpl/app
+        run: |
+          set -euo pipefail
+          APP=$(find build/AXProMax.xcarchive/Products/Applications -maxdepth 1 -name '*.app' -print -quit)
+          test -n "$APP"
+          mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+          cd build
+          zip -qry AXProMax-unsigned.ipa Payload
+          ls -l AXProMax-unsigned.ipa
+
+      - name: Build injectable framework
+        working-directory: src/reimpl/app
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project AXProMaxApp.xcodeproj \
+            -target AXGameHook \
+            -configuration Release \
+            -sdk iphoneos \
+            SYMROOT="$PWD/build/sym" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+          FW=build/sym/Release-iphoneos/AXGameHook.framework
+          test -d "$FW"
+          mkdir -p build/hook
+          cp -R "$FW" build/hook/
+          ls -l build/hook/AXGameHook.framework
+          cd build/hook
+          zip -qry AXGameHook-framework.zip AXGameHook.framework
+          ls -l AXGameHook-framework.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AXProMax-unsigned-ipa
+          path: src/reimpl/app/build/AXProMax-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AXGameHook-framework
+          path: src/reimpl/app/build/hook/AXGameHook-framework.zip
