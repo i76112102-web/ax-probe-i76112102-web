@@ -1,0 +1,72 @@
+name: hudtest-linux
+
+# Builds the same HUDTest.ipa on ubuntu-latest with the open-source toolchain
+# (clang + ld64.lld + theos iPhoneOS SDK + ldid).  The macOS pool is often
+# congested for 10+ minutes; this path starts in seconds and produces the same
+# arm64e binary, which AllInSign re-signs on the device anyway.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "reimpl/exploit/hudtest/**"
+      - ".github/workflows/hudtest-linux.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y clang lld llvm zip curl git
+          curl -L -o /tmp/ldid \
+            https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus7/ldid_linux_x86_64
+          chmod +x /tmp/ldid
+          sudo mv /tmp/ldid /usr/local/bin/ldid
+          ldid -h | head -3
+          clang --version
+          ld64.lld --version || true
+
+      - name: Fetch iPhoneOS SDK (sparse)
+        run: |
+          set -euxo pipefail
+          git clone --filter=blob:none --sparse https://github.com/theos/sdks.git /tmp/sdks
+          cd /tmp/sdks
+          git sparse-checkout set iPhoneOS16.5.sdk
+          du -sh /tmp/sdks/iPhoneOS16.5.sdk
+
+      - name: Build HUDTest.ipa
+        run: |
+          set -euxo pipefail
+          SDK=/tmp/sdks/iPhoneOS16.5.sdk
+          ROOT=$PWD
+          APP=$ROOT/build-hud/HUDTest.app
+          rm -rf "$ROOT/build-hud"
+          mkdir -p "$APP"
+          clang -target arm64e-apple-ios15.0 \
+            -isysroot "$SDK" \
+            -fuse-ld=lld \
+            -fobjc-arc -O1 -Wall \
+            -framework UIKit -framework Foundation -framework AVFoundation \
+            -framework CoreGraphics -framework QuartzCore \
+            -o "$APP/HUDTest" \
+            "$ROOT/reimpl/exploit/hudtest/main.m"
+          cp "$ROOT/reimpl/exploit/hudtest/Info.plist" "$APP/"
+          ldid -S "$APP/HUDTest"
+          mkdir -p "$ROOT/build-hud/Payload"
+          cp -R "$APP" "$ROOT/build-hud/Payload/"
+          cd "$ROOT/build-hud"
+          zip -qry HUDTest.ipa Payload
+          ls -l HUDTest.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: HUDTest-ipa-linux
+          path: build-hud/HUDTest.ipa
+          if-no-files-found: error
