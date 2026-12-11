@@ -48,7 +48,7 @@ jobs:
           APP=$ROOT/build-hud/HUDTest.app
           rm -rf "$ROOT/build-hud"
           mkdir -p "$APP"
-          clang -target arm64e-apple-ios15.0 \
+          clang -target arm64-apple-ios15.0 \
             -isysroot "$SDK" \
             -fuse-ld=lld \
             -fobjc-arc -O1 -Wall \
