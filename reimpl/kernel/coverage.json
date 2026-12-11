@@ -1,0 +1,41 @@
+{
+  "ax_entries": 81,
+  "ax_unique": 75,
+  "xpf_registered": 100,
+  "xpf_metrics": 69,
+  "xpf_provided": 100,
+  "covered": 73,
+  "missing": [
+    "kernelSymbol.kernproc",
+    "kernelSymbol.pe_state"
+  ],
+  "xpf_only": [
+    "kernelStruct.IOSurface.IOMemoryDescriptor_withAddressRanges_ref",
+    "kernelStruct.IOSurface.rangeCount",
+    "kernelStruct.IOSurface.ranges",
+    "kernelStruct.sptm_frame_type_descriptor.struct_size",
+    "kernelStruct.task.security_config",
+    "kernelStruct.thread.recover",
+    "kernelSymbol.SPTMArgs",
+    "kernelSymbol.libsptm_frame_table",
+    "kernelSymbol.libsptm_frame_type_params",
+    "kernelSymbol.libsptm_init",
+    "kernelSymbol.libsptm_n_papt_ranges",
+    "kernelSymbol.libsptm_papt_ranges",
+    "kernelSymbol.n_papt_ranges_compressed",
+    "kernelSymbol.papt_ranges_compressed",
+    "kernelSymbol.papt_ranges_update",
+    "kernelSymbol.pmap_first_pnum",
+    "kernelSymbol.pmap_image4_trust_caches",
+    "kernelSymbol.pmap_tte_deallocate",
+    "kernelSymbol.ppl_trust_cache_rt",
+    "kernelSymbol.pv_alloc",
+    "kernelSymbol.sptm_get_page_table_refcnt",
+    "kernelSymbol.txm_developer_mode_storage",
+    "kernelSymbol.txm_deviceTreeTrustCacheRange",
+    "kernelSymbol.txm_trustcache_root",
+    "kernelSymbol.vm_page_find_canonical_radix",
+    "kernelSymbol.vm_pages_radix_root",
+    "kernelSymbol.wfe_timeout_configure"
+  ]
+}

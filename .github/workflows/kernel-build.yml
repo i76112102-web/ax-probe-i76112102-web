@@ -1,0 +1,86 @@
+name: kernel-build
+
+# M010 compile gate: builds opa334/XPF (+ChOma, img4lib) on macOS and
+# syntax-checks the AX kernel glue against it.  No signing, no device needed.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "reimpl/kernel/**"
+      - ".github/workflows/kernel-build.yml"
+
+env:
+  XPF_SHA: 9e12b8faa7444f6fe7f699aec6b6c96d151455d3
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch pinned dependencies
+        run: |
+          set -euxo pipefail
+          mkdir -p build/deps
+          cd build/deps
+          curl -sSL -o xpf.tar.gz "https://codeload.github.com/opa334/XPF/tar.gz/${XPF_SHA}"
+          curl -sSL -o choma.tar.gz "https://codeload.github.com/opa334/ChOma/tar.gz/refs/heads/main"
+          curl -sSL -o img4lib.tar.gz "https://codeload.github.com/xerub/img4lib/tar.gz/refs/heads/master"
+          tar -xzf xpf.tar.gz
+          tar -xzf choma.tar.gz
+          tar -xzf img4lib.tar.gz
+          XPF_DIR="$(ls -d XPF-*)"
+          CHOMA_DIR="$(ls -d ChOma-*)"
+          IMG4_DIR="$(ls -d img4lib-*)"
+          rm -rf "$XPF_DIR/external/ChOma" "$XPF_DIR/external/img4lib"
+          ln -s "$PWD/$CHOMA_DIR" "$XPF_DIR/external/ChOma"
+          ln -s "$PWD/$IMG4_DIR" "$XPF_DIR/external/img4lib"
+          echo "XPF_DIR=$PWD/$XPF_DIR" >> "$GITHUB_ENV"
+          echo "CHOMA_DIR=$PWD/$CHOMA_DIR" >> "$GITHUB_ENV"
+          echo "IMG4_DIR=$PWD/$IMG4_DIR" >> "$GITHUB_ENV"
+          ls -l "$XPF_DIR/external"
+
+      - name: Build libxpf (macOS)
+        run: |
+          set -euxo pipefail
+          make -C "$XPF_DIR" CHOMA_PATH="$CHOMA_DIR" output/macos/libxpf.dylib
+          ls -l "$XPF_DIR/output/macos/"
+
+      - name: Syntax-check AX kernel glue
+        run: |
+          set -euxo pipefail
+          IMG4_FLAGS="-DUSE_COMMONCRYPTO -DUSE_LIBCOMPRESSION -DiOS10 -DDER_MULTIBYTE_TAGS=1 -D__unused=__attribute__((unused)) -DDER_TAG_SIZE=8"
+          clang -fsyntax-only -Wall -Wextra -Wno-unused-parameter \
+            $IMG4_FLAGS \
+            -I "$CHOMA_DIR/include" \
+            -I "$IMG4_DIR" \
+            -I "$XPF_DIR/src" \
+            -I reimpl/kernel/include \
+            reimpl/kernel/src/ax_kernel.c \
+            reimpl/kernel/src/ax_xpf_ext.c
+
+      - name: Symbol registry consistency
+        run: |
+          set -euxo pipefail
+          if [ -f analysis/out/symbol_registry.json ]; then
+            python3 reimpl/kernel/tools/gen_c_symbols.py --check
+          else
+            echo "analysis/out/symbol_registry.json not in repo; skipping generator check"
+          fi
+          python3 - <<'PY'
+          import json
+          c = json.load(open("reimpl/kernel/coverage.json"))
+          assert c["covered"] + len(c["missing"]) == c["ax_unique"], c
+          print("coverage:", c["covered"], "/", c["ax_unique"], "missing:", c["missing"])
+          PY
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-build-log
+          path: |
+            build/deps/**/output/macos/libxpf.dylib
+          if-no-files-found: warn
