@@ -1,0 +1,74 @@
+name: kernel-resolve
+
+# M010 acceptance: download the real iPhone16,1 / 22B83 kernelcache with the
+# reimplemented libgrabkernel2 chain, then run upstream XPF over it and print
+# every resolved offset.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "reimpl/kernel/tools/kc_fetch.py"
+      - ".github/workflows/kernel-resolve.yml"
+
+env:
+  XPF_SHA: 9e12b8faa7444f6fe7f699aec6b6c96d151455d3
+
+jobs:
+  resolve:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch pinned dependencies
+        run: |
+          set -euxo pipefail
+          mkdir -p build/deps
+          cd build/deps
+          curl -sSL -o xpf.tar.gz "https://codeload.github.com/opa334/XPF/tar.gz/${XPF_SHA}"
+          curl -sSL -o choma.tar.gz "https://codeload.github.com/opa334/ChOma/tar.gz/refs/heads/main"
+          curl -sSL -o img4lib.tar.gz "https://codeload.github.com/xerub/img4lib/tar.gz/refs/heads/master"
+          tar -xzf xpf.tar.gz && tar -xzf choma.tar.gz && tar -xzf img4lib.tar.gz
+          XPF_DIR="$(ls -d XPF-*)"; CHOMA_DIR="$(ls -d ChOma-*)"; IMG4_DIR="$(ls -d img4lib-*)"
+          rm -rf "$XPF_DIR/external/ChOma" "$XPF_DIR/external/img4lib"
+          ln -s "$PWD/$CHOMA_DIR" "$XPF_DIR/external/ChOma"
+          ln -s "$PWD/$IMG4_DIR" "$XPF_DIR/external/img4lib"
+          echo "XPF_DIR=$PWD/$XPF_DIR" >> "$GITHUB_ENV"
+          echo "CHOMA_DIR=$PWD/$CHOMA_DIR" >> "$GITHUB_ENV"
+
+      - name: Build xpf_test
+        run: |
+          set -euxo pipefail
+          make -C "$XPF_DIR" CHOMA_PATH="$CHOMA_DIR" output/macos/libxpf.dylib output/macos/xpf_test
+          ls -l "$XPF_DIR/output/macos/"
+
+      - name: Download kernelcache (reimplemented libgrabkernel2)
+        run: |
+          set -euxo pipefail
+          python3 -m pip install --quiet lzfse || true
+          python3 reimpl/kernel/tools/kc_fetch.py \
+            --model iPhone16,1 --build 22B83 --out build/kc | tee build/kc_fetch.log
+          ls -l build/kc
+
+      - name: Run XPF over the kernelcache
+        run: |
+          set -euxo pipefail
+          KC="$(ls build/kc/*.dec | head -1)"
+          echo "kernelcache: $KC ($(stat -f%z "$KC") bytes)"
+          DYLD_LIBRARY_PATH="$XPF_DIR/output/macos" \
+            "$XPF_DIR/output/macos/xpf_test" "$KC" | tee build/xpf_out.txt
+          RESOLVED="$(grep -c '^0x' build/xpf_out.txt || true)"
+          echo "resolved lines: $RESOLVED"
+          test "$RESOLVED" -ge 40
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-resolve-evidence
+          path: |
+            build/xpf_out.txt
+            build/kc_fetch.log
+            build/kc/*.json
+          if-no-files-found: warn
