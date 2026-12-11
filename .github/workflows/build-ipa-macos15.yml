@@ -14,6 +14,13 @@ jobs:
           tar -xzf src.tgz -C src --strip-components=1
           ls src
 
+      - name: Patch compile error in workspace copy
+        run: |
+          set -euo pipefail
+          F=src/reimpl/Sources/AXApp/AXSceneDelegate.swift
+          sed -i '' 's/hud?\.hudViewController\.applyBallPreferences()/hud.hudViewController.applyBallPreferences()/' "$F"
+          grep -n "applyBallPreferences" "$F"
+
       - name: Install XcodeGen
         run: brew install xcodegen
 
