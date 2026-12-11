@@ -7,25 +7,50 @@
 //    kernelSymbol.pe_state  resolver 0x100b05504  register 0x100b0076c
 //
 //  Upstream opa334/XPF registers 100 items but neither of these two
-//  (reimpl/kernel/coverage.json: covered 73/75).  Both AX finders use the
-//  same idiom as upstream xpf_find_allproc:
+//  (reimpl/kernel/coverage.json: covered 73/75).
 //
-//      string anchor -> xref -> next LDR -> resolve ADRP+LDR pair
+//  Both finders were re-derived on 2026-12-11 from the AX disassembly and
+//  validated offline against the kernelcache the original app itself cached
+//  in its container (Documents/kernelcache -> IMG4/LZFSE -> 62,062,592 byte
+//  Mach-O, SHA-256 0CCE55C3...349D, byte-identical to the 22B83 IPSW copy in
+//  dist/kc).  analysis/tools/finder_proto.py is the executable version of the
+//  same two algorithms.
 //
-//  Anchors taken from the resolver bodies:
-//    kernproc: "p != kernproc"                     (0x100cf6d84)
-//    pe_state: "BBBBBBBBGGGGGGGGRRRRRRRR"          (0x100cf6dd2, PE video colours)
+//  kernproc (0x100b05350):
+//      "p != kernproc" -> xref(REFERENCE) yields the ADD of the panic string,
+//      then xref(JUMP) to (ADD-4) yields the conditional branch that enters the
+//      panic block, and the two instructions right before that branch are the
+//      ADRP+LDR pair that loads the symbol:
 //
-//  Status: reconstructed from disassembly; not yet validated against a real
-//  kernelcache (see reimpl/kernel/README.md §5).
+//          84c0a18  adrp x8, 0xfffffff007ab6000
+//          84c0a1c  ldr  x8, [x8, #8]        ; kernproc
+//          84c0a20  cmp  x8, x0
+//          84c0a24  b.eq 84c0a74             ; panic("p != kernproc")
+//
+//      -> 0xFFFFFFF007AB6008, offset 0xAB2008 = 11214856, which is exactly
+//      darksword.kernprocoff in the device prefs.
+//
+//  pe_state (0x100b05504):
+//      "BBBBBBBBGGGGGGGGRRRRRRRR" -> xref(REFERENCE) yields the ADD, then the
+//      code walks backwards up to 0x1FD bytes looking for an ADRP whose Rd
+//      feeds the Rn of the following ADD, skipping the anchor's own pair:
+//
+//          86bdac4  adrp x8, 0xfffffff007ab5000
+//          86bdac8  add  x8, x8, #0x3d0
+//          86bdad0  str  w9, [x8]            ; PE_state.initialized = 1
+//          86bdad4  str  x19, [x8, #0xa0]    ; PE_state.bootArgs = boot_args
+//
+//      -> 0xFFFFFFF007AB53D0, offset 0xAB13D0.  Cross-check: the kernel reads
+//      [0xFFFFFFF007AB5470] (PE_state+0xA0, bootArgs) at 100 call sites.
 //
 #include "ax_xpf_ext.h"
 
 #include <stdint.h>
 
 #include <xpf.h>
+#include <choma/PatchFinder_arm64.h>
 
-static uint64_t ax_string_xref(const char *anchor)
+static uint64_t ax_string_address(const char *anchor)
 {
     PFStringMetric *metric = pfmetric_string_init(anchor);
     if (!metric) {
@@ -37,82 +62,94 @@ static uint64_t ax_string_xref(const char *anchor)
         *stop = true;
     });
     pfmetric_free(metric);
-    if (!strAddr) {
-        return 0;
-    }
+    return strAddr;
+}
 
-    PFXrefMetric *xrefMetric = pfmetric_xref_init(strAddr, XREF_TYPE_MASK_REFERENCE);
-    if (!xrefMetric) {
+static uint64_t ax_first_xref(uint64_t target, PFXrefTypeMask mask)
+{
+    PFXrefMetric *metric = pfmetric_xref_init(target, mask);
+    if (!metric) {
         return 0;
     }
     __block uint64_t xrefAddr = 0;
-    pfmetric_run(gXPF.kernelTextSection, xrefMetric, ^(uint64_t vmaddr, bool *stop) {
+    pfmetric_run(gXPF.kernelTextSection, metric, ^(uint64_t vmaddr, bool *stop) {
         xrefAddr = vmaddr;
         *stop = true;
     });
-    pfmetric_free(xrefMetric);
+    pfmetric_free(metric);
     return xrefAddr;
-}
-
-/* Resolve the first ADRP+LDR pair at or after `addr`, with a small fallback
- * window because the pair may start one or two instructions earlier. */
-static uint64_t ax_resolve_pair_near(uint64_t addr)
-{
-    if (!addr) {
-        return 0;
-    }
-    uint64_t v = pfsec_arm64_resolve_adrp_ldr_str_add_reference_auto(gXPF.kernelTextSection, addr);
-    if (!v) {
-        v = pfsec_arm64_resolve_adrp_ldr_str_add_reference_auto(gXPF.kernelTextSection, addr - 4);
-    }
-    if (!v) {
-        v = pfsec_arm64_resolve_adrp_ldr_str_add_reference_auto(gXPF.kernelTextSection, addr - 8);
-    }
-    return v;
 }
 
 /* 0x100b05350 */
 static uint64_t ax_find_kernproc(void)
 {
-    uint64_t xref = ax_string_xref("p != kernproc");
-    if (!xref) {
+    uint64_t strAddr = ax_string_address("p != kernproc");
+    if (!strAddr) {
         return 0;
     }
 
-    uint32_t ldrAny = 0, ldrAnyMask = 0;
-    arm64_gen_ldr_imm(0, LDR_STR_TYPE_UNSIGNED, ARM64_REG_ANY, ARM64_REG_ANY,
-                      OPT_UINT64_NONE, &ldrAny, &ldrAnyMask);
+    /* ADD of the ADRP+ADD pair that materialises the panic string. */
+    uint64_t addAddr = ax_first_xref(strAddr, XREF_TYPE_MASK_REFERENCE);
+    if (!addAddr) {
+        return 0;
+    }
 
-    /* The assert path loads kernproc twice within the next few instructions. */
-    uint64_t firstLdr = pfsec_find_next_inst(gXPF.kernelTextSection, xref, 4, ldrAny, ldrAnyMask);
-    if (!firstLdr) {
+    /* The conditional branch that enters the panic block targets the ADRP. */
+    uint64_t branchAddr = ax_first_xref(addAddr - 4, XREF_TYPE_MASK_JUMP);
+    if (!branchAddr) {
         return 0;
     }
-    uint64_t secondLdr = pfsec_find_next_inst(gXPF.kernelTextSection, firstLdr - 4, 2,
-                                              ldrAny, ldrAnyMask);
-    if (!secondLdr) {
-        return 0;
-    }
-    return ax_resolve_pair_near(secondLdr - 8);
+
+    return pfsec_arm64_resolve_adrp_ldr_str_add_reference(gXPF.kernelTextSection,
+                                                          branchAddr - 0xC,
+                                                          branchAddr - 0x8);
 }
 
 /* 0x100b05504 */
 static uint64_t ax_find_pe_state(void)
 {
-    uint64_t xref = ax_string_xref("BBBBBBBBGGGGGGGGRRRRRRRR");
-    if (!xref) {
+    uint64_t strAddr = ax_string_address("BBBBBBBBGGGGGGGGRRRRRRRR");
+    if (!strAddr) {
         return 0;
     }
 
-    uint32_t ldrAny = 0, ldrAnyMask = 0;
-    arm64_gen_ldr_imm(0, LDR_STR_TYPE_UNSIGNED, ARM64_REG_ANY, ARM64_REG_ANY,
-                      OPT_UINT64_NONE, &ldrAny, &ldrAnyMask);
-
-    uint64_t ldrAddr = pfsec_find_next_inst(gXPF.kernelTextSection, xref, 4, ldrAny, ldrAnyMask);
-    if (!ldrAddr) {
+    uint64_t addAddr = ax_first_xref(strAddr, XREF_TYPE_MASK_REFERENCE);
+    if (!addAddr) {
         return 0;
     }
-    return ax_resolve_pair_near(ldrAddr - 8);
+
+    /* The original walks backwards at most 0x1FD bytes from the ADD. */
+    for (uint32_t i = 0; i < 0x1FD / 4; i++) {
+        uint64_t pc = addAddr - (uint64_t)i * 4;
+
+        uint32_t adrpInst = pfsec_read32(gXPF.kernelTextSection, pc);
+        uint64_t page = 0;
+        arm64_register rd = ARM64_REG_ANY;
+        bool isAdrp = false;
+        if (arm64_dec_adr_p(adrpInst, pc, &page, &rd, &isAdrp) != 0 || !isAdrp) {
+            continue;
+        }
+
+        uint32_t addInst = pfsec_read32(gXPF.kernelTextSection, pc + 4);
+        arm64_register dst = ARM64_REG_ANY;
+        arm64_register src = ARM64_REG_ANY;
+        uint16_t imm = 0;
+        if (arm64_dec_add_imm(addInst, &dst, &src, &imm) != 0) {
+            continue;
+        }
+        if (ARM64_REG_GET_NUM(src) != ARM64_REG_GET_NUM(rd)) {
+            continue;
+        }
+
+        uint64_t value = page + imm;
+        if (value == strAddr) {
+            /* The anchor's own ADRP+ADD, not the PE_state pair. */
+            continue;
+        }
+        return value;
+    }
+
+    return 0;
 }
 
 void ax_xpf_ext_register(void)
