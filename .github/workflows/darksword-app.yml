@@ -1,0 +1,31 @@
+name: darksword-app
+
+# Builds DSTest.ipa: a minimal arm64e app that runs the vendored
+# opa334/darksword-kexploit and prints the result on screen.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "reimpl/exploit/dstest/**"
+      - "reimpl/kernel/vendor/darksword/**"
+      - ".github/workflows/darksword-app.yml"
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build DSTest.ipa
+        run: |
+          set -euxo pipefail
+          bash reimpl/exploit/dstest/build.sh
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: DSTest-ipa
+          path: build/DSTest.ipa
+          if-no-files-found: error
