@@ -67,6 +67,12 @@ uint64_t ax_kernel_resolve(const char *symbolName);
 uint32_t ax_kernel_symbol_count(void);
 const char *const *ax_kernel_symbol_names(void);
 
+/* Unique metric names across the 13 capability sets, in set order. This is
+ * exactly what 0x100b0a380 iterates; the registry above also contains names
+ * AX registers but never resolves (upstream XPF registers 100, AX keeps 78). */
+uint32_t ax_kernel_metric_count(void);
+const char *ax_kernel_metric_name(uint32_t index);
+
 /* Fill `out` with up to `capacity` entries; returns entries written. */
 uint32_t ax_kernel_resolve_all(ax_symbol_value_t *out, uint32_t capacity);
 

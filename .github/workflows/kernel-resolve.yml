@@ -41,6 +41,14 @@ jobs:
           echo "XPF_DIR=$PWD/$XPF_DIR" >> "$GITHUB_ENV"
           echo "CHOMA_DIR=$PWD/$CHOMA_DIR" >> "$GITHUB_ENV"
 
+      - name: Patch XPF for SPTM kernels
+        run: |
+          set -euxo pipefail
+          # 22B83 has no __PPLTEXT segment, so upstream's PT_INDEX_MAX finder
+          # dereferences a NULL section. See reimpl/kernel/tools/patch_xpf_sptm.py.
+          python3 reimpl/kernel/tools/patch_xpf_sptm.py --xpf "$XPF_DIR"
+          grep -n "SPTM kernels have no __PPLTEXT" "$XPF_DIR/src/common.c"
+
       - name: Build xpf_test
         run: |
           set -euxo pipefail

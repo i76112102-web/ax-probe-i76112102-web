@@ -47,16 +47,16 @@ int main(int argc, char **argv)
     }
     phase("started, base=%s", "ok");
 
-    uint32_t n = ax_kernel_symbol_count();
+    uint32_t n = ax_kernel_metric_count();
     ax_symbol_value_t *vals = calloc(n, sizeof(*vals));
     if (!vals) {
         return 1;
     }
 
-    phase("resolving all symbols", NULL);
+    phase("resolving set metrics", NULL);
     uint32_t got = 0;
     for (uint32_t i = 0; i < n; i++) {
-        const char *name = ax_kernel_symbol_names()[i];
+        const char *name = ax_kernel_metric_name(i);
         fprintf(stderr, "[ax] -> %s\n", name);
         fflush(stderr);
         uint64_t v = ax_kernel_resolve(name);
@@ -89,6 +89,8 @@ int main(int argc, char **argv)
     }
 
     printf("SUMMARY %d/%u resolved\n", ok, got);
+    printf("REGISTRY %u registered names, %u unique set metrics\n",
+           ax_kernel_symbol_count(), n);
     phase("done", NULL);
     free(vals);
     ax_kernel_stop();

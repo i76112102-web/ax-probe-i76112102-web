@@ -116,15 +116,67 @@ const char *const *ax_kernel_symbol_names(void)
     return kAXSymbolNames;
 }
 
+/* The 13 descriptors reference 59 metric slots; a handful of names appear in
+ * more than one set (ptov_table, exception_return, machine_* ...). The
+ * original resolves through a dictionary keyed by name, so duplicates collapse.
+ * Order is preserved so the dump lines up with the descriptor table. */
+static const char *gAXMetricNames[128];
+static uint32_t gAXMetricCount = 0;
+static bool gAXMetricIndexed = false;
+
+static void ax_build_metric_index(void)
+{
+    if (gAXMetricIndexed) {
+        return;
+    }
+    gAXMetricCount = 0;
+    for (uint32_t i = 0; i < AX_SET_COUNT; i++) {
+        const ax_set_desc_t *set = &kAXSets[i];
+        for (uint32_t j = 0; j < set->metricCount; j++) {
+            const char *name = set->metrics[j];
+            if (!name) {
+                continue;
+            }
+            bool seen = false;
+            for (uint32_t k = 0; k < gAXMetricCount; k++) {
+                if (strcmp(gAXMetricNames[k], name) == 0) {
+                    seen = true;
+                    break;
+                }
+            }
+            if (!seen && gAXMetricCount < (uint32_t)(sizeof(gAXMetricNames) / sizeof(gAXMetricNames[0]))) {
+                gAXMetricNames[gAXMetricCount++] = name;
+            }
+        }
+    }
+    gAXMetricIndexed = true;
+}
+
+uint32_t ax_kernel_metric_count(void)
+{
+    ax_build_metric_index();
+    return gAXMetricCount;
+}
+
+const char *ax_kernel_metric_name(uint32_t index)
+{
+    ax_build_metric_index();
+    if (index >= gAXMetricCount) {
+        return NULL;
+    }
+    return gAXMetricNames[index];
+}
+
 uint32_t ax_kernel_resolve_all(ax_symbol_value_t *out, uint32_t capacity)
 {
     if (!out) {
         return 0;
     }
+    ax_build_metric_index();
     uint32_t n = 0;
-    for (uint32_t i = 0; i < AX_SYMBOL_COUNT && n < capacity; i++) {
-        out[n].name = kAXSymbolNames[i];
-        out[n].value = xpf_item_resolve(kAXSymbolNames[i]);
+    for (uint32_t i = 0; i < gAXMetricCount && n < capacity; i++) {
+        out[n].name = gAXMetricNames[i];
+        out[n].value = xpf_item_resolve(gAXMetricNames[i]);
         out[n].resolved = out[n].value != 0;
         n++;
     }
