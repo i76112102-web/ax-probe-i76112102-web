@@ -1,0 +1,71 @@
+name: dstest-linux
+
+# Linux fast lane for DSTest.ipa (same trick as hudtest-linux): clang + ld64.lld
+# + theos iPhoneOS16.5.sdk + ldid.  The macOS pool queues for 10+ minutes, this
+# path starts in seconds.  The device re-signs with AllInSign anyway.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "reimpl/exploit/dstest/**"
+      - "reimpl/kernel/vendor/darksword/**"
+      - ".github/workflows/dstest-linux.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y clang lld llvm zip curl git
+          curl -L -o /tmp/ldid \
+            https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus7/ldid_linux_x86_64
+          chmod +x /tmp/ldid
+          sudo mv /tmp/ldid /usr/local/bin/ldid
+          ldid -h | head -3
+          clang --version
+
+      - name: Fetch iPhoneOS SDK (sparse)
+        run: |
+          set -euxo pipefail
+          git clone --filter=blob:none --sparse https://github.com/theos/sdks.git /tmp/sdks
+          cd /tmp/sdks
+          git sparse-checkout set iPhoneOS16.5.sdk
+          du -sh /tmp/sdks/iPhoneOS16.5.sdk
+
+      - name: Build DSTest.ipa
+        run: |
+          set -euxo pipefail
+          SDK=/tmp/sdks/iPhoneOS16.5.sdk
+          ROOT=$PWD
+          APP=$ROOT/build-ds/DSTest.app
+          rm -rf "$ROOT/build-ds"
+          mkdir -p "$APP"
+          clang -target arm64-apple-ios15.0 \
+            -isysroot "$SDK" \
+            -fuse-ld=lld \
+            -fobjc-arc -O1 -Wall \
+            -framework UIKit -framework Foundation \
+            -framework IOSurface -framework IOKit \
+            -o "$APP/DSTest" \
+            "$ROOT/reimpl/exploit/dstest/main.m"
+          cp "$ROOT/reimpl/exploit/dstest/Info.plist" "$APP/"
+          ldid -S"$ROOT/reimpl/exploit/dstest/entitlements.plist" "$APP/DSTest"
+          mkdir -p "$ROOT/build-ds/Payload"
+          cp -R "$APP" "$ROOT/build-ds/Payload/"
+          cd "$ROOT/build-ds"
+          zip -qry DSTest.ipa Payload
+          ls -l DSTest.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: DSTest-ipa-linux
+          path: build-ds/DSTest.ipa
+          if-no-files-found: error
