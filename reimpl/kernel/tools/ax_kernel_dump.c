@@ -117,6 +117,20 @@ int main(int argc, char **argv)
            ok, got, registered, noreg);
     printf("REGISTRY %u registered names, %u unique set metrics\n",
            ax_kernel_symbol_count(), n);
+
+    /* The two items AX registers on top of upstream XPF. They are not part of
+     * any of the 13 descriptor sets, so they need their own pass. */
+    static const char *axOnly[] = {
+        "kernelSymbol.kernproc",
+        "kernelSymbol.pe_state",
+    };
+    for (size_t i = 0; i < sizeof(axOnly) / sizeof(axOnly[0]); i++) {
+        fprintf(stderr, "[ax] ax-only -> %s\n", axOnly[i]);
+        fflush(stderr);
+        uint64_t v = ax_kernel_item_registered(axOnly[i]) ? ax_kernel_resolve(axOnly[i]) : 0;
+        printf("AXONLY 0x%016llx %s\n", (unsigned long long)v, axOnly[i]);
+    }
+
     printf("SUPPORTED %s (%d failing supported set%s)\n",
            failing == 0 ? "ALL RESOLVED" : "GAPS", failing, failing == 1 ? "" : "s");
     phase("done", NULL);
