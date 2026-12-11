@@ -51,7 +51,21 @@ jobs:
             --model iPhone16,1 --build 22B83 --out build/kc | tee build/kc_fetch.log
           ls -l build/kc
 
-      - name: Run XPF over the kernelcache
+      - name: Build ax_kernel_dump
+        run: |
+          set -euxo pipefail
+          IMG4_FLAGS="-DUSE_COMMONCRYPTO -DUSE_LIBCOMPRESSION -DiOS10 -DDER_MULTIBYTE_TAGS=1 -D__unused=__attribute__((unused)) -DDER_TAG_SIZE=8"
+          clang -O1 -Wall -Wextra -Wno-unused-parameter $IMG4_FLAGS \
+            -I "$CHOMA_DIR/include" -I "$XPF_DIR/external/img4lib" -I "$XPF_DIR/src" \
+            -I reimpl/kernel/include \
+            -o build/ax_kernel_dump \
+            reimpl/kernel/tools/ax_kernel_dump.c \
+            reimpl/kernel/src/ax_kernel.c \
+            reimpl/kernel/src/ax_xpf_ext.c \
+            -L "$XPF_DIR/output/macos" -lxpf \
+            -Wl,-rpath,"$XPF_DIR/output/macos"
+
+      - name: Run ax_kernel_dump over the kernelcache
         run: |
           set -euxo pipefail
           # kc_fetch writes the raw DER/IM4P+LZFSE entry; XPF's kdecompress()
@@ -59,11 +73,10 @@ jobs:
           # exactly what the original does at 0x100b06e7c.
           KC="$(ls build/kc/*kernelcache.release* | grep -v '\.dec$' | head -1)"
           echo "kernelcache: $KC ($(stat -f%z "$KC") bytes)"
-          DYLD_LIBRARY_PATH="$XPF_DIR/output/macos" \
-            "$XPF_DIR/output/macos/xpf_test" "$KC" | tee build/xpf_out.txt
-          RESOLVED="$(grep -c '^0x' build/xpf_out.txt || true)"
-          echo "resolved lines: $RESOLVED"
-          test "$RESOLVED" -ge 40
+          ./build/ax_kernel_dump "$KC" | tee build/xpf_out.txt
+          RESOLVED="$(grep -c '^OK' build/xpf_out.txt || true)"
+          echo "resolved: $RESOLVED"
+          test "$RESOLVED" -ge 70
 
       - name: Upload evidence
         if: always()
