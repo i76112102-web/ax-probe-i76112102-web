@@ -9,6 +9,10 @@ on:
   push:
     paths:
       - "reimpl/kernel/tools/kc_fetch.py"
+      - "reimpl/kernel/tools/ax_kernel_dump.c"
+      - "reimpl/kernel/src/ax_kernel.c"
+      - "reimpl/kernel/src/ax_xpf_ext.c"
+      - "reimpl/kernel/src/ax_symbols.inc"
       - ".github/workflows/kernel-resolve.yml"
 
 env:
