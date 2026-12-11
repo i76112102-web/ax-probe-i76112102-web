@@ -88,8 +88,11 @@ jobs:
           # handles that container itself (compression_decode_buffer), which is
           # exactly what the original does at 0x100b06e7c.
           KC="$(ls build/kc/*kernelcache.release* | grep -v '\.dec$' | head -1)"
-          SPTM="$(ls build/kc/sptm.im4p 2>/dev/null | head -1 || true)"
-          TXM="$(ls build/kc/txm.im4p 2>/dev/null | head -1 || true)"
+          # kc_fetch keeps the manifest's real names:
+          #   Firmware/sptm.t8122.release.im4p
+          #   Firmware/txm.iphoneos.release.im4p
+          SPTM="$(ls build/kc/sptm*.im4p 2>/dev/null | head -1 || true)"
+          TXM="$(ls build/kc/txm*.im4p 2>/dev/null | head -1 || true)"
           echo "kernelcache: $KC ($(stat -f%z "$KC") bytes)"
           echo "sptm: ${SPTM:-<none>}  txm: ${TXM:-<none>}"
           ./build/ax_kernel_dump "$KC" $SPTM $TXM | tee build/xpf_out.txt
