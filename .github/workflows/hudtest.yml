@@ -1,0 +1,30 @@
+name: hudtest
+
+# Builds HUDTest.ipa: the cross-app system-window experiment.
+# See reimpl/exploit/hudtest/main.m for what question it answers.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "reimpl/exploit/hudtest/**"
+      - ".github/workflows/hudtest.yml"
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build HUDTest.ipa
+        run: |
+          set -euxo pipefail
+          bash reimpl/exploit/hudtest/build.sh
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: HUDTest-ipa
+          path: build-hud/HUDTest.ipa
+          if-no-files-found: error
