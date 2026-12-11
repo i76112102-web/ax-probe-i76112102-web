@@ -1,5 +1,7 @@
 #import <Foundation/Foundation.h>
 #include <unistd.h>
+#include <errno.h>
+#include <string.h>
 #include <mach/mach.h>
 #include <mach-o/dyld.h>
 #include <sys/utsname.h>
@@ -446,7 +448,8 @@ void early_kread(uint64_t where, void *read_buf, size_t size)
     socklen_t read_data_length = size;
     int res = getsockopt(rwSocket, IPPROTO_ICMPV6, ICMP6_FILTER, read_buf, &read_data_length);
     if (res != 0) {
-		printf("[-] getsockopt failed!!!\n");
+		printf("[-] getsockopt failed!!! fd=%d errno=%d (%s) where=%#llx len=%d\n",
+		       rwSocket, errno, strerror(errno), where, (int)size);
 		FAILURE(0);
     }
 }
