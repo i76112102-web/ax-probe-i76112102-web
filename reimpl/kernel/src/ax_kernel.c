@@ -111,6 +111,19 @@ uint64_t ax_kernel_resolve(const char *symbolName)
     return xpf_item_resolve(symbolName);
 }
 
+bool ax_kernel_item_registered(const char *symbolName)
+{
+    if (!symbolName) {
+        return false;
+    }
+    for (XPFItem *item = gXPF.firstItem; item; item = item->nextItem) {
+        if (strcmp(item->name, symbolName) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 uint32_t ax_kernel_symbol_count(void)
 {
     return AX_SYMBOL_COUNT;
@@ -199,17 +212,25 @@ uint32_t ax_kernel_set_status(ax_set_status_t *out, uint32_t capacity)
         ax_set_status_t *st = &out[n++];
         st->setName = set->name;
         st->metricCount = set->metricCount;
+        st->registeredCount = 0;
         st->resolvedCount = 0;
+        st->unregisteredCount = 0;
         st->firstMissing = NULL;
         st->supported = xpf_set_is_supported(set->name);
-        if (!st->supported) {
-            continue;
-        }
         for (uint32_t j = 0; j < set->metricCount; j++) {
-            if (xpf_item_resolve(set->metrics[j])) {
+            const char *name = set->metrics[j];
+            if (!name) {
+                continue;
+            }
+            if (!ax_kernel_item_registered(name)) {
+                st->unregisteredCount++;
+                continue;
+            }
+            st->registeredCount++;
+            if (xpf_item_resolve(name)) {
                 st->resolvedCount++;
             } else if (!st->firstMissing) {
-                st->firstMissing = set->metrics[j];
+                st->firstMissing = name;
             }
         }
     }

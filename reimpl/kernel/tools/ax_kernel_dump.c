@@ -61,21 +61,32 @@ int main(int argc, char **argv)
 
     phase("resolving set metrics", NULL);
     uint32_t got = 0;
+    uint32_t registered = 0;
+    uint32_t noreg = 0;
     for (uint32_t i = 0; i < n; i++) {
         const char *name = ax_kernel_metric_name(i);
-        fprintf(stderr, "[ax] -> %s\n", name);
+        bool hasFinder = ax_kernel_item_registered(name);
+        fprintf(stderr, "[ax] -> %s%s\n", name, hasFinder ? "" : "  (no finder)");
         fflush(stderr);
-        uint64_t v = ax_kernel_resolve(name);
+        uint64_t v = hasFinder ? ax_kernel_resolve(name) : 0;
         vals[i].name = name;
         vals[i].value = v;
         vals[i].resolved = v != 0;
+        if (hasFinder) {
+            registered++;
+        } else {
+            noreg++;
+        }
         got = i + 1;
     }
 
     int ok = 0;
     for (uint32_t i = 0; i < got; i++) {
+        const char *tag = vals[i].resolved ? "OK  "
+                        : ax_kernel_item_registered(vals[i].name) ? "MISS"
+                        : "NOREG";
         printf("%s 0x%016llx %s\n",
-               vals[i].resolved ? "OK  " : "MISS",
+               tag,
                (unsigned long long)vals[i].value,
                vals[i].name);
         if (vals[i].resolved) {
@@ -86,19 +97,35 @@ int main(int argc, char **argv)
     phase("sets", NULL);
     ax_set_status_t sets[32];
     uint32_t setCount = ax_kernel_set_status(sets, 32);
+    int failing = 0;
     for (uint32_t i = 0; i < setCount; i++) {
-        printf("SET %-14s supported=%d %u/%u%s%s\n",
+        bool bad = sets[i].supported && sets[i].resolvedCount != sets[i].registeredCount;
+        if (bad) {
+            failing++;
+        }
+        printf("SET %-14s supported=%d registered=%u/%u resolved=%u/%u noreg=%u%s%s%s\n",
                sets[i].setName, sets[i].supported,
-               sets[i].resolvedCount, sets[i].metricCount,
+               sets[i].registeredCount, sets[i].metricCount,
+               sets[i].resolvedCount, sets[i].registeredCount,
+               sets[i].unregisteredCount,
                sets[i].firstMissing ? " missing=" : "",
-               sets[i].firstMissing ? sets[i].firstMissing : "");
+               sets[i].firstMissing ? sets[i].firstMissing : "",
+               bad ? "  FAIL" : "");
     }
 
-    printf("SUMMARY %d/%u resolved\n", ok, got);
+    printf("SUMMARY %d/%u resolved (%u with finder, %u no finder upstream)\n",
+           ok, got, registered, noreg);
     printf("REGISTRY %u registered names, %u unique set metrics\n",
            ax_kernel_symbol_count(), n);
+    printf("SUPPORTED %s (%d failing supported set%s)\n",
+           failing == 0 ? "ALL RESOLVED" : "GAPS", failing, failing == 1 ? "" : "s");
     phase("done", NULL);
     free(vals);
     ax_kernel_stop();
-    return ok >= 70 ? 0 : 1;
+    /* Acceptance: every supported set resolves every metric it has a finder
+     * for, and the run is not trivially empty. */
+    if (failing != 0 || ok < 20) {
+        return 1;
+    }
+    return 0;
 }

@@ -41,8 +41,10 @@ typedef struct {
     const char *setName;
     bool supported;             /* XPFSet.supported() result */
     uint32_t metricCount;
-    uint32_t resolvedCount;
-    const char *firstMissing;   /* NULL when resolvedCount == metricCount */
+    uint32_t registeredCount;   /* metrics XPF actually has a finder for */
+    uint32_t resolvedCount;     /* registered metrics that returned non-zero */
+    uint32_t unregisteredCount; /* metrics upstream XPF never registers here */
+    const char *firstMissing;   /* NULL when resolvedCount == registeredCount */
 } ax_set_status_t;
 
 enum {
@@ -78,6 +80,11 @@ const char *const *ax_kernel_symbol_names(void);
  * AX registers but never resolves (upstream XPF registers 100, AX keeps 78). */
 uint32_t ax_kernel_metric_count(void);
 const char *ax_kernel_metric_name(uint32_t index);
+
+/* True when XPF has a registered finder for `symbolName`. Upstream registers a
+ * different item set depending on arm64e/SPTM, so on an SPTM kernel some of the
+ * names AX asks for simply have no finder at all. */
+bool ax_kernel_item_registered(const char *symbolName);
 
 /* Fill `out` with up to `capacity` entries; returns entries written. */
 uint32_t ax_kernel_resolve_all(ax_symbol_value_t *out, uint32_t capacity);
