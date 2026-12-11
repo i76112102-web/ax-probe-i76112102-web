@@ -54,7 +54,10 @@ jobs:
       - name: Run XPF over the kernelcache
         run: |
           set -euxo pipefail
-          KC="$(ls build/kc/*.dec | head -1)"
+          # kc_fetch writes the raw DER/IM4P+LZFSE entry; XPF's kdecompress()
+          # handles that container itself (compression_decode_buffer), which is
+          # exactly what the original does at 0x100b06e7c.
+          KC="$(ls build/kc/*kernelcache.release* | grep -v '\.dec$' | head -1)"
           echo "kernelcache: $KC ($(stat -f%z "$KC") bytes)"
           DYLD_LIBRARY_PATH="$XPF_DIR/output/macos" \
             "$XPF_DIR/output/macos/xpf_test" "$KC" | tee build/xpf_out.txt
