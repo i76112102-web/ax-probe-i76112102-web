@@ -64,6 +64,10 @@ jobs:
             reimpl/kernel/src/ax_xpf_ext.c \
             -L "$XPF_DIR/output/macos" -lxpf \
             -Wl,-rpath,"$XPF_DIR/output/macos"
+          # libxpf.dylib carries install_name @loader_path/libxpf.dylib, so it
+          # must sit next to the executable; rpath alone is not consulted.
+          cp "$XPF_DIR/output/macos/libxpf.dylib" build/libxpf.dylib
+          otool -L build/ax_kernel_dump
 
       - name: Run ax_kernel_dump over the kernelcache
         run: |
@@ -76,6 +80,7 @@ jobs:
           ./build/ax_kernel_dump "$KC" | tee build/xpf_out.txt
           RESOLVED="$(grep -c '^OK' build/xpf_out.txt || true)"
           echo "resolved: $RESOLVED"
+          tail -20 build/xpf_out.txt || true
           test "$RESOLVED" -ge 70
 
       - name: Upload evidence
