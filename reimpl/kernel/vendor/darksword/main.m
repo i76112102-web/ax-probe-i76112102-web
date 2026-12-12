@@ -931,6 +931,19 @@ int main(int argc, char* argv[])
 
 	printf("[i] chain: controlSocketPcb=%#llx socketPtr=%#llx protoPtr=%#llx pr_input=%#llx\n",
 	       controlSocketPcb, socketPtr, protoPtr, textPtr);
+	{
+		/* Identity checks for the two structs we just walked.  struct socket
+		 * has so_proto at +0x20 (socketvar.h, KERNEL_PRIVATE variant), and the
+		 * private struct protosw keeps a self pointer at +0x18 plus
+		 * pr_type/pr_protocol at +0x20.  Printing them turns "the chain broke"
+		 * into "this field is wrong". */
+		for (int i = 0; i < 5; i++) {
+			printf("[d] socket+%#x = %#llx\n", i * 8, early_kread64(socketPtr + (uint64_t)i * 8));
+		}
+		for (int i = 0; i < 8; i++) {
+			printf("[d] protosw+%#x = %#llx\n", i * 8, early_kread64(protoPtr + (uint64_t)i * 8));
+		}
+	}
     kernel_base = textPtr & 0xFFFFFFFFFFFFC000;
     /* The original loop trusts pr_input blindly.  When the PCB chain lands on
      * the wrong object it walks user space forever (919 KB of "refused" lines
