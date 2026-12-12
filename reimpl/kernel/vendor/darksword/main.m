@@ -34,21 +34,25 @@ void IOSurfacePrefetchPages(IOSurfaceRef surface);
 #define OOB_PAGES_NUM 2
 
 /* The CI lane cross-builds for plain arm64 (-target arm64-apple-ios15.0), so
- * __arm64e__ is not defined and the fallback below turns every PAC strip into
- * a no-op.  The kernel still hands out signed pointers, which is exactly what
- * broke kernel_base derivation on 2026-12-12 13:23 (textPtr came back as
- * 0xc1b8fff0394b0000, i.e. a signed 0xfffffff0394b0000).  XPACI is a HINT
- * encoding on cores without pointer auth, so emitting it unconditionally is
- * safe and keeps one code path for both lanes. */
-#if defined(__arm64e__) || defined(AX_LINUX_CI)
-static uint64_t __attribute((naked)) __xpaci(uint64_t a)
+ * __arm64e__ is not defined and the original fallback turned every PAC strip
+ * into a no-op.  That is what broke kernel_base derivation on 2026-12-12
+ * 13:23: protosw->pr_input read back as 0xc1b8fff0394b0000, i.e. a signed
+ * 0xfffffff0394b0000, and early_kread64() then dereferenced the signature.
+ *
+ * The strip below is a mask plus bit-47 sign extension instead of XPACI: the
+ * kernel stores the real address in bits 47:0 and the signature in 63:48 for
+ * every PAC-signed kernel pointer, so this recovers the address without
+ * depending on which key/modifier signed it, and it is a no-op for the plain
+ * canonical pointers (bit 47 = 1 -> 0xffff... restored). */
+static inline uint64_t __xpaci_mask(uint64_t p)
 {
-    asm(".long        0xDAC143E0"); // XPACI X0
-    asm("ret");
+    uint64_t v = p & 0x0000FFFFFFFFFFFFULL;
+    if (v & 0x0000800000000000ULL) {
+        v |= 0xFFFF000000000000ULL;
+    }
+    return v;
 }
-#else
-#define __xpaci(x) x
-#endif
+#define __xpaci(x) __xpaci_mask(x)
 
 void memset64(void *ptr, uint64_t val, size_t size)
 {
