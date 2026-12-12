@@ -33,7 +33,14 @@ void IOSurfacePrefetchPages(IOSurfaceRef surface);
 #define OOB_SIZE 0xf00
 #define OOB_PAGES_NUM 2
 
-#ifdef __arm64e__
+/* The CI lane cross-builds for plain arm64 (-target arm64-apple-ios15.0), so
+ * __arm64e__ is not defined and the fallback below turns every PAC strip into
+ * a no-op.  The kernel still hands out signed pointers, which is exactly what
+ * broke kernel_base derivation on 2026-12-12 13:23 (textPtr came back as
+ * 0xc1b8fff0394b0000, i.e. a signed 0xfffffff0394b0000).  XPACI is a HINT
+ * encoding on cores without pointer auth, so emitting it unconditionally is
+ * safe and keeps one code path for both lanes. */
+#if defined(__arm64e__) || defined(AX_LINUX_CI)
 static uint64_t __attribute((naked)) __xpaci(uint64_t a)
 {
     asm(".long        0xDAC143E0"); // XPACI X0
